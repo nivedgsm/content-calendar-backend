@@ -75,12 +75,25 @@ export class MarketingPerformanceController {
     @Query('clientId') clientId?: string,
     @Query('month') month?: string,
     @Query('limit') limit?: string,
+    @Query('start') start?: string,
+    @Query('end') end?: string,
   ) {
     if (limit !== undefined && !/^(?:[1-9]|[1-4]\d|50)$/.test(limit)) {
       throw new BadRequestException('Limit must be an integer from 1 to 50.');
     }
+    const where = this.activityScope(user, month, clientId);
+    if (start !== undefined || end !== undefined) {
+      const from = new Date(start ?? '');
+      const until = new Date(end ?? '');
+      if (month !== undefined || !Number.isFinite(from.getTime()) ||
+          !Number.isFinite(until.getTime()) || from >= until) {
+        throw new BadRequestException('Provide a valid start and exclusive end without a month.');
+      }
+      where.uploadedAt = { lt: until };
+      where.OR = [{ takenDownAt: null }, { takenDownAt: { gte: from } }];
+    }
     return this.db.marketingActivity.findMany({
-      where: this.activityScope(user, month, clientId),
+      where,
       include: activityInclude,
       orderBy: { uploadedAt: 'desc' },
       take: limit === undefined ? undefined : Number(limit),
