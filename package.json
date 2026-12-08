@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "start:dev": "nest start --watch",
-    "build": "nest build",
+    "build": "prisma generate && nest build",
     "start": "node dist/main",
     "seed": "tsx prisma/seed.ts",
     "test:auth": "tsx --test test/auth.service.test.ts",
