@@ -1,14 +1,16 @@
 import { Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { PrismaService } from './prisma.service';
 import { JwtGuard, CurrentUser, AuthUser } from './auth';
+import { NotificationsService } from './notifications.service';
 
 @UseGuards(JwtGuard)
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private db: PrismaService) {}
+  constructor(private db: PrismaService, private notifications: NotificationsService) {}
 
   @Get()
   async list(@CurrentUser() user: AuthUser) {
+    await this.notifications.createUpcomingReminders(user);
     const where = { userId: user.id };
     const [items, unreadCount] = await Promise.all([
       this.db.notification.findMany({ where, orderBy: { createdAt: 'desc' }, take: 30 }),

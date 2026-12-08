@@ -14,10 +14,13 @@ import { MarketingPerformanceController } from './marketing-performance.controll
 import { MarketingImageService } from './marketing-image.service';
 import { HolidaysModule } from './holidays.module';
 import { PrismaModule } from './prisma.module';
+import { StaffTasksController } from './staff-tasks.controller';
+import { MediaCompanyController } from './media-company.controller';
+import { WorkLogsController } from './work-logs.controller';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }), PrismaModule, HolidaysModule],
-  controllers: [AuthController, ClientsController, ContentController, ShootsController, DashboardController, PublicController, NotificationsController, MarketingPerformanceController],
+  controllers: [AuthController, ClientsController, ContentController, ShootsController, DashboardController, PublicController, NotificationsController, MarketingPerformanceController, StaffTasksController, MediaCompanyController, WorkLogsController],
   providers: [AuthService, NotificationsService, MarketingImageService],
 })
 export class AppModule {}

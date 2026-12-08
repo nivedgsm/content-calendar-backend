@@ -23,12 +23,12 @@ export class HolidaysController {
 
   private assertAgencyUser(user: AuthUser) {
     if (user.role === 'CLIENT') {
-      throw new ForbiddenException('Agency holidays are not available to client accounts.');
+      throw new ForbiddenException('Media company holidays are not available to client accounts.');
     }
   }
 
   private assertAdmin(user: AuthUser) {
-    if (user.role !== 'ADMIN') throw new ForbiddenException('Only agency admins can manage holidays.');
+    if (user.role !== 'ADMIN') throw new ForbiddenException('Only media company admins can manage holidays.');
   }
 
   @Get()

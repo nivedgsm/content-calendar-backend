@@ -13,7 +13,7 @@ import {
 import { randomUUID } from 'crypto';
 import { AuthUser, CurrentUser, JwtGuard } from './auth';
 import { AuthService } from './auth.service';
-import { InviteClientDto } from './auth.dto';
+import { InviteClientDto, ResetAccountPasswordDto } from './auth.dto';
 import { PrismaService } from './prisma.service';
 
 @UseGuards(JwtGuard)
@@ -85,6 +85,22 @@ export class ClientsController {
       agencyId: user.agencyId,
       clientId: client.id,
     });
+  }
+
+  @Get(':id/accounts')
+  async accounts(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    if (user.role !== 'ADMIN') throw new ForbiddenException();
+    const client = await this.db.client.findFirst({ where: { id, agencyId: user.agencyId }, select: { id: true } });
+    if (!client) throw new NotFoundException();
+    return this.db.user.findMany({ where: { clientId: id, agencyId: user.agencyId, role: 'CLIENT' }, select: { id: true, name: true, email: true }, orderBy: { name: 'asc' } });
+  }
+
+  @Put(':id/accounts/:accountId/password')
+  async resetClientPassword(@Param('id') id: string, @Param('accountId') accountId: string, @Body() body: ResetAccountPasswordDto, @CurrentUser() user: AuthUser) {
+    if (user.role !== 'ADMIN') throw new ForbiddenException();
+    const account = await this.db.user.findFirst({ where: { id: accountId, clientId: id, agencyId: user.agencyId, role: 'CLIENT' }, select: { id: true } });
+    if (!account) throw new NotFoundException();
+    return this.auth.resetAccountPassword(user.agencyId, accountId, 'CLIENT', body.password);
   }
 
   @Post(':id/share')

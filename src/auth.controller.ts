@@ -1,6 +1,7 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service';
-import { LoginDto, LogoutDto, RefreshTokenDto, RegisterDto } from './auth.dto';
+import { LoginDto, LogoutDto, RefreshTokenDto, RegisterDto, SwitchCompanyDto } from './auth.dto';
+import { AuthUser, CurrentUser, JwtGuard } from './auth';
 
 @Controller('auth')
 export class AuthController {
@@ -24,5 +25,17 @@ export class AuthController {
   @Post('logout')
   logout(@Body() body: LogoutDto = {}) {
     return this.auth.logout(body.refreshToken);
+  }
+
+  @Get('companies')
+  @UseGuards(JwtGuard)
+  companies(@CurrentUser() user: AuthUser) {
+    return this.auth.companies(user.id);
+  }
+
+  @Post('switch-company')
+  @UseGuards(JwtGuard)
+  switchCompany(@CurrentUser() user: AuthUser, @Body() body: SwitchCompanyDto) {
+    return this.auth.switchCompany(user.id, body.refreshToken, body.agencyId);
   }
 }

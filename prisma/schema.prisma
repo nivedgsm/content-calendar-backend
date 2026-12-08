@@ -12,6 +12,7 @@ enum Role {
   ADMIN
   TEAM_MEMBER
   CLIENT
+  SUPER_ADMIN
 }
 enum ContentType {
   POST
@@ -43,10 +44,50 @@ enum ApprovalStatus {
   CHANGES_REQUESTED
 }
 
+enum TaskDepartment {
+  EDITING
+  DESIGNING
+  TECH
+  CINEMATOGRAPHY
+  STUDIOS
+}
+
+enum TaskPriority {
+  URGENT
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum TaskStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  REVIEW
+  REVISION
+  COMPLETED
+}
+
+enum TaskType {
+  EDITOR
+  DESIGNER
+  TECH
+  SHOOTS
+  BOOKING
+}
+
+enum TaskAttachmentKind {
+  REFERENCE
+  FINAL
+}
+
 model User {
   id             String         @id @default(cuid())
   name           String
   email          String         @unique
+  designation    String?
+  department     TaskDepartment?
+  phone          String?
+  joinedDate     DateTime?      @db.Date
   passwordHash   String
   role           Role           @default(TEAM_MEMBER)
   agencyId       String
@@ -58,6 +99,9 @@ model User {
   approvals      Approval[]
   notifications  Notification[]
   memberships    ClientMember[]
+  assignedTasks  StaffTask[]
+  taskComments  StaffTaskComment[]
+  workLogs      WorkLog[]
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   @@index([agencyId, role])
@@ -67,10 +111,93 @@ model User {
 model Agency {
   id        String   @id @default(cuid())
   name      String
+  legalName String?
+  email     String?
+  phone     String?
+  website   String?
+  address   String?
+  description String?
   users     User[]
   clients   Client[]
   holidays  AgencyHoliday[]
+  staffTasks StaffTask[]
+  workLogs  WorkLog[]
   createdAt DateTime @default(now())
+}
+
+model StaffTask {
+  id          String         @id @default(cuid())
+  title       String
+  description String
+  department  TaskDepartment
+  priority    TaskPriority
+  status      TaskStatus     @default(NOT_STARTED)
+  type        TaskType
+  deadline    DateTime
+  allottedAt  DateTime?
+  referenceUrl String?
+  driveUrl    String?
+  agencyId    String
+  agency      Agency         @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  assigneeId  String?
+  assignee    User?          @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  comments    StaffTaskComment[]
+  attachments StaffTaskAttachment[]
+  workLogs    WorkLog[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([agencyId, deadline])
+  @@index([agencyId, assigneeId, deadline])
+  @@index([assigneeId])
+  @@map("staff_tasks")
+}
+
+model WorkLog {
+  id        String    @id @default(cuid())
+  workDate  DateTime  @db.Date
+  summary   String
+  hours     Decimal?  @db.Decimal(4, 2)
+  agencyId  String
+  agency    Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId    String?
+  task      StaffTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([agencyId, workDate])
+  @@index([userId, workDate])
+  @@map("work_logs")
+}
+
+model StaffTaskComment {
+  id        String    @id @default(cuid())
+  text      String
+  taskId    String
+  task      StaffTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String?
+  author    User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt DateTime  @default(now())
+
+  @@index([taskId, createdAt])
+  @@index([authorId])
+  @@map("staff_task_comments")
+}
+
+model StaffTaskAttachment {
+  id        String             @id @default(cuid())
+  fileName  String
+  size      Int
+  kind      TaskAttachmentKind
+  bytes     Bytes
+  taskId    String
+  task      StaffTask          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  createdAt DateTime           @default(now())
+
+  @@index([taskId, createdAt])
+  @@map("staff_task_attachments")
 }
 
 model AgencyHoliday {
@@ -225,6 +352,7 @@ model RefreshToken {
   id        String   @id @default(cuid())
   tokenHash String   @unique
   userId    String
+  selectedAgencyId String?
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt DateTime
   createdAt DateTime @default(now())

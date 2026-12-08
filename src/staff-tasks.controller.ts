@@ -1,0 +1,212 @@
+import {
+  BadRequestException, Body, Controller, ForbiddenException, Get, Header, NotFoundException,
+  Param, Patch, Post, StreamableFile, UploadedFile, UseGuards, UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Prisma, Role, TaskStatus } from '@prisma/client';
+import { AuthUser, CurrentUser, JwtGuard } from './auth';
+import { CreateStaffAccountDto, EmployeeProfileDto, ResetAccountPasswordDto } from './auth.dto';
+import { AuthService } from './auth.service';
+import { PrismaService } from './prisma.service';
+import { StaffTaskDto, TaskAttachmentDto, TaskCommentDto, TaskStatusDto } from './staff-tasks.dto';
+import { NotificationsService } from './notifications.service';
+
+const staffRoles = [Role.ADMIN, Role.TEAM_MEMBER];
+const statusLabels = {
+  NOT_STARTED: 'Not Started', IN_PROGRESS: 'In Progress', REVIEW: 'Review',
+  REVISION: 'Revision', COMPLETED: 'Completed',
+} satisfies Record<TaskStatus, string>;
+const maxAttachmentBytes = 4 * 1024 * 1024;
+const person = { id: true, name: true };
+const staffAccount = { ...person, email: true, role: true, designation: true, department: true, phone: true, joinedDate: true };
+const taskSummary = {
+  include: { assignee: { select: person }, _count: { select: { comments: true, attachments: true } } },
+} satisfies Prisma.StaffTaskDefaultArgs;
+const taskDetail = {
+  include: {
+    ...taskSummary.include,
+    comments: { include: { author: { select: person } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+    attachments: {
+      select: { id: true, fileName: true, size: true, kind: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    },
+  },
+} satisfies Prisma.StaffTaskDefaultArgs;
+
+@UseGuards(JwtGuard)
+@Controller('staff-tasks')
+export class StaffTasksController {
+  constructor(private readonly db: PrismaService, private readonly auth: AuthService, private readonly notifications: NotificationsService) {}
+
+  @Get()
+  list(@CurrentUser() user: AuthUser) {
+    return this.db.staffTask.findMany({
+      where: this.scope(user),
+      orderBy: [{ deadline: 'asc' }, { id: 'asc' }],
+      ...taskSummary,
+    });
+  }
+
+  @Get('assignees')
+  listAssignees(@CurrentUser() user: AuthUser) {
+    this.requireAdmin(user);
+    return this.db.user.findMany({
+      where: { agencyId: user.agencyId, role: { in: staffRoles } },
+      select: staffAccount,
+      orderBy: [{ name: 'asc' }, { email: 'asc' }],
+    });
+  }
+
+  @Post('assignees')
+  createAssignee(@CurrentUser() user: AuthUser, @Body() body: CreateStaffAccountDto) {
+    this.requireAdmin(user);
+    return this.auth.createStaffAccount({ ...body, agencyId: user.agencyId });
+  }
+
+  @Patch('assignees/:id/password')
+  resetStaffPassword(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: ResetAccountPasswordDto) {
+    this.requireAdmin(user);
+    return this.auth.resetAccountPassword(user.agencyId, id, Role.TEAM_MEMBER, body.password);
+  }
+
+  @Patch('assignees/:id')
+  async editAssignee(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: EmployeeProfileDto) {
+    this.requireAdmin(user);
+    let updated: { count: number };
+    try {
+      updated = await this.db.user.updateMany({
+        where: { id, agencyId: user.agencyId, role: Role.TEAM_MEMBER },
+        data: { name: body.name, email: body.email, designation: body.designation || null,
+          department: body.department || null, phone: body.phone || null,
+          joinedDate: body.joinedDate ? new Date(body.joinedDate + 'T00:00:00.000Z') : null },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new BadRequestException('An account with this email already exists');
+      }
+      throw error;
+    }
+    if (!updated.count) throw new NotFoundException('Employee not found');
+    return this.db.user.findUnique({ where: { id }, select: staffAccount });
+  }
+
+  @Get(':id')
+  async detail(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    const task = await this.db.staffTask.findUnique({ where: { id, ...this.scope(user) }, ...taskDetail });
+    if (!task) throw new NotFoundException('Task not found');
+    return task;
+  }
+
+  @Post()
+  async create(@CurrentUser() user: AuthUser, @Body() body: StaffTaskDto) {
+    this.requireAdmin(user);
+    const data = await this.taskFields(user.agencyId, body);
+    const task = await this.db.staffTask.create({ data: { ...data, agencyId: user.agencyId }, ...taskDetail });
+    await this.notifications.toUser(data.assigneeId, { type: 'TASK_ASSIGNED', title: 'New task assigned', message: `${task.title} has been assigned to you.`, link: '/tasks' });
+    return task;
+  }
+
+  @Patch(':id')
+  async edit(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: StaffTaskDto) {
+    this.requireAdmin(user);
+    const previous = await this.db.staffTask.findFirst({ where: { id, agencyId: user.agencyId }, select: { assigneeId: true, deadline: true } });
+    if (!previous) throw new NotFoundException('Task not found');
+    const task = await this.update(user, id, await this.taskFields(user.agencyId, body));
+    await this.notifications.toUser(task.assigneeId!, {
+      type: previous.assigneeId === task.assigneeId ? 'TASK_UPDATED' : 'TASK_ASSIGNED',
+      title: previous.assigneeId === task.assigneeId ? 'Task updated' : 'New task assigned',
+      message: `${task.title} ${previous.assigneeId === task.assigneeId ? 'has been updated' : 'has been assigned to you'}.`, link: '/tasks',
+    });
+    return task;
+  }
+
+  @Patch(':id/status')
+  async changeStatus(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: TaskStatusDto) {
+    if (user.role !== Role.TEAM_MEMBER) throw new ForbiddenException('Only the assigned employee can change task status');
+    const previous = await this.db.staffTask.findFirst({
+      where: { id, agencyId: user.agencyId, assigneeId: user.id }, select: { status: true },
+    });
+    if (!previous) throw new NotFoundException('Task not found');
+    if (previous.status === body.status) return this.detail(user, id);
+    const task = await this.update(user, id, { status: body.status });
+    await this.notifications.toAgencyAdmins(user.agencyId, {
+      type: 'TASK_STATUS_UPDATED', title: 'Staff task status updated',
+      message: `${user.name} changed ${task.title} to ${statusLabels[body.status]}.`,
+      link: `/tasks?task=${encodeURIComponent(task.id)}`,
+    });
+    return task;
+  }
+
+  @Post(':id/comments')
+  comment(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: TaskCommentDto) {
+    return this.update(user, id, { comments: { create: { text: body.text, authorId: user.id } } });
+  }
+
+  @Post(':id/attachments')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: maxAttachmentBytes + 1, files: 1, fields: 2 } }))
+  attach(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() body: TaskAttachmentDto,
+    @UploadedFile() file?: { buffer: Buffer; size: number },
+  ) {
+    if (!file?.size) throw new BadRequestException('Choose a non-empty file');
+    if (file.size > maxAttachmentBytes) throw new BadRequestException('Attachments must be 4 MB or smaller');
+    if (body.kind === 'REFERENCE' && user.role !== Role.ADMIN) throw new ForbiddenException('Only admins can add task materials');
+    if (body.kind === 'FINAL' && user.role !== Role.TEAM_MEMBER) throw new ForbiddenException('Only the assigned employee can add final files');
+    return this.update(user, id, {
+      attachments: { create: { fileName: body.fileName, kind: body.kind, size: file.size, bytes: new Uint8Array(file.buffer) } },
+    });
+  }
+
+  @Get(':id/attachments/:attachmentId')
+  @Header('Cache-Control', 'private, no-store')
+  async download(@CurrentUser() user: AuthUser, @Param('id') id: string, @Param('attachmentId') attachmentId: string) {
+    const attachment = await this.db.staffTaskAttachment.findFirst({
+      where: { id: attachmentId, taskId: id, task: this.scope(user) },
+      select: { bytes: true, fileName: true, size: true },
+    });
+    if (!attachment) throw new NotFoundException('Attachment not found');
+    const fileName = encodeURIComponent(attachment.fileName).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16)}`);
+    return new StreamableFile(attachment.bytes, {
+      disposition: `attachment; filename*=UTF-8''${fileName}`,
+      length: attachment.size,
+    });
+  }
+
+  private scope(user: AuthUser) {
+    if (user.role === Role.ADMIN) return { agencyId: user.agencyId };
+    if (user.role === Role.TEAM_MEMBER) return { agencyId: user.agencyId, assigneeId: user.id };
+    throw new ForbiddenException('Staff access required');
+  }
+
+  private requireAdmin(user: AuthUser) {
+    if (user.role !== Role.ADMIN) throw new ForbiddenException('Admin access required');
+  }
+
+  private async taskFields(agencyId: string, body: StaffTaskDto) {
+    const { title, description, assigneeId, department, priority, type, referenceUrl, driveUrl } = body;
+    const deadline = new Date(body.deadline);
+    const allottedAt = new Date(body.allottedAt);
+    if (!Number.isFinite(deadline.getTime())) throw new BadRequestException('Invalid deadline');
+    if (!Number.isFinite(allottedAt.getTime()) || allottedAt > deadline) throw new BadRequestException('Allotted date must be on or before the deadline');
+
+    const assignee = await this.db.user.findFirst({
+      where: { id: assigneeId, agencyId, role: { in: staffRoles } },
+      select: { id: true },
+    });
+    if (!assignee) throw new BadRequestException('Choose a staff member from your media company');
+    return { title, description, assigneeId, department, priority, type, deadline, allottedAt, referenceUrl: referenceUrl || null, driveUrl: driveUrl || null };
+  }
+
+  private async update(user: AuthUser, id: string, data: Prisma.StaffTaskUncheckedUpdateInput) {
+    try {
+      return await this.db.staffTask.update({ where: { id, ...this.scope(user) }, data, ...taskDetail });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new NotFoundException('Task not found');
+      }
+      throw error;
+    }
+  }
+}

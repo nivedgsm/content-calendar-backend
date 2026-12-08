@@ -8,7 +8,7 @@ async function main() {
   }
   const hash = await hashPassword(demoPassword);
   const agency = await prisma.agency.upsert({where:{id:'demo-agency'},update:{},create:{id:'demo-agency',name:'Studio North'}});
-  const admin = await prisma.user.upsert({where:{email:'admin@contentflow.local'},update:{},create:{name:'Agency Admin',email:'admin@contentflow.local',passwordHash:hash,role:Role.ADMIN,agencyId:agency.id}});
+  const admin = await prisma.user.upsert({where:{email:'admin@contentflow.local'},update:{},create:{name:'Media Company Admin',email:'admin@contentflow.local',passwordHash:hash,role:Role.ADMIN,agencyId:agency.id}});
   const clients = [
     {name:'Godzone Foreign Studies',brandName:'Godzone',industry:'Education',color:'#7567F8',email:'hello@godzone.example'},
     {name:'Nizamia Public School',brandName:'Nizamia',industry:'Education',color:'#16A38A',email:'office@nizamia.example'},

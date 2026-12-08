@@ -68,6 +68,10 @@ export class ContentController {
         assigneeId: body.assigneeId || null,
       },
     });
+    await this.notifications.toClient(client.id, {
+      type: 'CONTENT_SCHEDULED', title: 'Content calendar updated',
+      message: `${content.title} has been added to your content calendar.`, link: '/calendar',
+    });
     if (content.status === 'FOR_REVIEW') {
       await this.notifications.toClient(client.id, {
         type: 'CONTENT_READY_FOR_REVIEW',
@@ -103,6 +107,12 @@ export class ContentController {
       },
       include: { client: { select: { name: true } } },
     });
+    if (item.date.getTime() !== updated.date.getTime()) {
+      await this.notifications.toClient(item.clientId, {
+        type: 'CONTENT_RESCHEDULED', title: 'Content date changed',
+        message: `${updated.title} has a new date on your content calendar.`, link: '/calendar',
+      });
+    }
     if (updated.status === 'FOR_REVIEW' && item.status !== 'FOR_REVIEW') {
       await this.notifications.toClient(item.clientId, {
         type: 'CONTENT_READY_FOR_REVIEW',
