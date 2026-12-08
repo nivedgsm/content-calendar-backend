@@ -50,6 +50,8 @@ enum TaskDepartment {
   TECH
   CINEMATOGRAPHY
   STUDIOS
+  PRODUCTION
+  EDITORIAL
 }
 
 enum TaskPriority {
@@ -88,6 +90,9 @@ model User {
   department     TaskDepartment?
   phone          String?
   joinedDate     DateTime?      @db.Date
+  avatarUrl      String?
+  avatarPublicId String?
+  deletedAt      DateTime?
   passwordHash   String
   role           Role           @default(TEAM_MEMBER)
   agencyId       String
@@ -105,6 +110,7 @@ model User {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   @@index([agencyId, role])
+  @@index([agencyId, role, deletedAt])
   @@map("users")
 }
 
@@ -117,12 +123,21 @@ model Agency {
   website   String?
   address   String?
   description String?
+  lastInvoiceNumber String?
   users     User[]
   clients   Client[]
   holidays  AgencyHoliday[]
   staffTasks StaffTask[]
   workLogs  WorkLog[]
   createdAt DateTime @default(now())
+}
+
+model ImageUploadQuota {
+  key       String   @id
+  count     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@map("image_upload_quotas")
 }
 
 model StaffTask {
@@ -137,6 +152,8 @@ model StaffTask {
   allottedAt  DateTime?
   referenceUrl String?
   driveUrl    String?
+  shootId     String?
+  shoot       Shoot?         @relation(fields: [shootId], references: [id], onDelete: Cascade)
   agencyId    String
   agency      Agency         @relation(fields: [agencyId], references: [id], onDelete: Cascade)
   assigneeId  String?
@@ -150,6 +167,7 @@ model StaffTask {
   @@index([agencyId, deadline])
   @@index([agencyId, assigneeId, deadline])
   @@index([assigneeId])
+  @@unique([shootId, assigneeId])
   @@map("staff_tasks")
 }
 
@@ -223,6 +241,8 @@ model Client {
   phone      String?
   color      String    @default("#7567F8")
   notes      String?
+  logoUrl    String?
+  logoPublicId String?
   agencyId   String
   agency     Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
   users      User[]
@@ -277,6 +297,7 @@ model Shoot {
   notes     String?
   clientId  String
   client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  staffTasks StaffTask[]
   createdAt DateTime @default(now())
   @@index([clientId, date])
 }

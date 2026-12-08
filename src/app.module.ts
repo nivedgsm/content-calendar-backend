@@ -17,11 +17,14 @@ import { PrismaModule } from './prisma.module';
 import { StaffTasksController } from './staff-tasks.controller';
 import { MediaCompanyController } from './media-company.controller';
 import { WorkLogsController } from './work-logs.controller';
+import { StaffProfileController } from './staff-profile.controller';
+import { ProfileImagesController } from './profile-images.controller';
+import { ImageUploadRateLimitService } from './image-upload-rate-limit.service';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }), PrismaModule, HolidaysModule],
-  controllers: [AuthController, ClientsController, ContentController, ShootsController, DashboardController, PublicController, NotificationsController, MarketingPerformanceController, StaffTasksController, MediaCompanyController, WorkLogsController],
-  providers: [AuthService, NotificationsService, MarketingImageService],
+  controllers: [AuthController, ClientsController, ContentController, ShootsController, DashboardController, PublicController, NotificationsController, MarketingPerformanceController, StaffTasksController, MediaCompanyController, WorkLogsController, StaffProfileController, ProfileImagesController],
+  providers: [AuthService, NotificationsService, MarketingImageService, ImageUploadRateLimitService],
 })
 export class AppModule {}
 

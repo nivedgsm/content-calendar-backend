@@ -67,7 +67,7 @@ export class AuthService {
   async login(email: string, password: string) {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.db.user.findUnique({ where: { email: normalizedEmail } });
-    if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    if (!user || user.deletedAt || !(await verifyPassword(password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid email or password');
     }
 
@@ -126,7 +126,7 @@ export class AuthService {
     if (Buffer.byteLength(password, 'utf8') > 72) throw new BadRequestException('Password must be at most 72 bytes');
     const passwordHash = await hashPassword(password);
     const updated = await this.db.$transaction(async transaction => {
-      const result = await transaction.user.updateMany({ where: { id: accountId, agencyId, role }, data: { passwordHash } });
+      const result = await transaction.user.updateMany({ where: { id: accountId, agencyId, role, deletedAt: null }, data: { passwordHash } });
       if (!result.count) throw new BadRequestException('Account not found');
       await transaction.refreshToken.deleteMany({ where: { userId: accountId } });
       return result;
@@ -188,7 +188,7 @@ export class AuthService {
         include: { user: true },
       });
 
-      if (!record || record.expiresAt <= now) throw new UnauthorizedException('Invalid refresh token');
+      if (!record || record.expiresAt <= now || record.user.deletedAt) throw new UnauthorizedException('Invalid refresh token');
 
       // Claim the current token exactly once. Concurrent reuse sees count 0 and fails.
       const claimed = await transaction.refreshToken.deleteMany({

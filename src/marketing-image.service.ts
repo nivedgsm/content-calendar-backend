@@ -39,10 +39,10 @@ export class MarketingImageService {
     };
   }
 
-  async upload(buffer: Buffer, mimeType: string, agencyId: string) {
+  async upload(buffer: Buffer, mimeType: string, agencyId: string, kind: 'marketing-performance' | 'client-logos' | 'staff-photos' = 'marketing-performance') {
     const credentials = this.credentials();
     const timestamp = Math.floor(Date.now() / 1000).toString();
-    const publicId = `contentflow/marketing-performance/${agencyId}/${randomUUID()}`;
+    const publicId = `contentflow/${kind}/${agencyId}/${randomUUID()}`;
     const params = { public_id: publicId, timestamp };
     const body = new FormData();
     const bytes = new Uint8Array(buffer);
@@ -57,6 +57,7 @@ export class MarketingImageService {
       response = await fetch(`https://api.cloudinary.com/v1_1/${credentials.cloudName}/image/upload`, {
         method: 'POST',
         body,
+        signal: AbortSignal.timeout(15000),
       });
     } catch {
       throw new ServiceUnavailableException('Image storage could not be reached.');

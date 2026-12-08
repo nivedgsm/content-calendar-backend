@@ -2,8 +2,9 @@ import { Body, Controller, ForbiddenException, Get, NotFoundException, Put, UseG
 import { AuthUser, CurrentUser, JwtGuard } from './auth';
 import { PrismaService } from './prisma.service';
 import { UpdateMediaCompanyDto } from './media-company.dto';
+import { InvoiceNumberDto } from './invoice-number.dto';
 
-const profileFields = { id: true, name: true, legalName: true, email: true, phone: true, website: true, address: true, description: true };
+const profileFields = { id: true, name: true, legalName: true, email: true, phone: true, website: true, address: true, description: true, lastInvoiceNumber: true };
 
 @UseGuards(JwtGuard)
 @Controller('media-company')
@@ -29,5 +30,13 @@ export class MediaCompanyController {
     });
     if (!updated.count) throw new NotFoundException('Media company not found');
     return this.db.agency.findUnique({ where: { id: user.agencyId }, select: profileFields });
+  }
+
+  @Put('invoice-number')
+  async saveInvoiceNumber(@CurrentUser() user: AuthUser, @Body() body: InvoiceNumberDto) {
+    if (user.role !== 'ADMIN') throw new ForbiddenException('Admin access required');
+    const updated = await this.db.agency.updateMany({ where: { id: user.agencyId }, data: { lastInvoiceNumber: body.number } });
+    if (!updated.count) throw new NotFoundException('Media company not found');
+    return { number: body.number };
   }
 }

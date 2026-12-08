@@ -10,10 +10,14 @@ export class WorkLogsController {
   constructor(private readonly db: PrismaService) {}
 
   @Get()
-  list(@CurrentUser() user: AuthUser, @Query('userId') userId?: string) {
+  list(@CurrentUser() user: AuthUser, @Query('userId') userId?: string, @Query('date') date?: string) {
     this.requireStaffOrAdmin(user);
+    if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00.000Z`)) || new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) !== date)) {
+      throw new BadRequestException('Invalid work log date');
+    }
     return this.db.workLog.findMany({
-      where: { agencyId: user.agencyId, ...(user.role === Role.TEAM_MEMBER ? { userId: user.id } : userId ? { userId } : {}) },
+      where: { agencyId: user.agencyId, ...(user.role === Role.TEAM_MEMBER ? { userId: user.id } : userId ? { userId } : {}),
+        ...(date ? { workDate: new Date(`${date}T00:00:00.000Z`) } : {}) },
       include: { user: { select: { id: true, name: true } }, task: { select: { id: true, title: true } } },
       orderBy: [{ workDate: 'desc' }, { createdAt: 'desc' }], take: 200,
     });

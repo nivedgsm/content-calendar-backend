@@ -171,3 +171,12 @@ test('JWT guard rejects expired or malformed access tokens', () => {
   assert.throws(() => guard.canActivate(contextFor('Bearer not-a-jwt')), UnauthorizedException);
   assert.throws(() => guard.canActivate(contextFor('')), UnauthorizedException);
 });
+
+test('deleted staff cannot use an otherwise valid access token', async () => {
+  const accessToken = jwt.sign({ id: 'removed_staff', role: 'TEAM_MEMBER', agencyId: user.agencyId }, process.env.JWT_ACCESS_SECRET!, {
+    algorithm: 'HS256', expiresIn: '15m',
+  });
+  const guard = new JwtGuard({ user: { findFirst: async () => null } } as any);
+  const context: any = { switchToHttp: () => ({ getRequest: () => ({ headers: { authorization: 'Bearer ' + accessToken } }) }) };
+  await assert.rejects(Promise.resolve(guard.canActivate(context)), UnauthorizedException);
+});

@@ -76,7 +76,7 @@ export class NotificationsService {
       const users = await this.db.user.findMany({
         where: {
           agencyId,
-          role: { in: ['ADMIN', 'TEAM_MEMBER'] },
+          role: { in: ['ADMIN', 'TEAM_MEMBER'] }, deletedAt: null,
           ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
         },
         select: { id: true },

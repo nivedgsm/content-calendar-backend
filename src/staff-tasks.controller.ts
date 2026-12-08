@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Get, Header, NotFoundException,
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, NotFoundException,
   Param, Patch, Post, StreamableFile, UploadedFile, UseGuards, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -11,14 +11,13 @@ import { PrismaService } from './prisma.service';
 import { StaffTaskDto, TaskAttachmentDto, TaskCommentDto, TaskStatusDto } from './staff-tasks.dto';
 import { NotificationsService } from './notifications.service';
 
-const staffRoles = [Role.ADMIN, Role.TEAM_MEMBER];
 const statusLabels = {
   NOT_STARTED: 'Not Started', IN_PROGRESS: 'In Progress', REVIEW: 'Review',
   REVISION: 'Revision', COMPLETED: 'Completed',
 } satisfies Record<TaskStatus, string>;
 const maxAttachmentBytes = 4 * 1024 * 1024;
 const person = { id: true, name: true };
-const staffAccount = { ...person, email: true, role: true, designation: true, department: true, phone: true, joinedDate: true };
+const staffAccount = { ...person, email: true, role: true, designation: true, department: true, phone: true, joinedDate: true, avatarUrl: true };
 const taskSummary = {
   include: { assignee: { select: person }, _count: { select: { comments: true, attachments: true } } },
 } satisfies Prisma.StaffTaskDefaultArgs;
@@ -51,7 +50,7 @@ export class StaffTasksController {
   listAssignees(@CurrentUser() user: AuthUser) {
     this.requireAdmin(user);
     return this.db.user.findMany({
-      where: { agencyId: user.agencyId, role: { in: staffRoles } },
+      where: { agencyId: user.agencyId, role: Role.TEAM_MEMBER, deletedAt: null },
       select: staffAccount,
       orderBy: [{ name: 'asc' }, { email: 'asc' }],
     });
@@ -69,13 +68,31 @@ export class StaffTasksController {
     return this.auth.resetAccountPassword(user.agencyId, id, Role.TEAM_MEMBER, body.password);
   }
 
+  @Delete('assignees/:id')
+  async removeAssignee(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    this.requireAdmin(user);
+    const removed = await this.db.$transaction(async tx => {
+      const result = await tx.user.updateMany({
+        where: { id, agencyId: user.agencyId, role: Role.TEAM_MEMBER, deletedAt: null },
+        data: { deletedAt: new Date(), email: `${id}@deleted.contentflow.invalid` },
+      });
+      if (result.count) {
+        await tx.refreshToken.deleteMany({ where: { userId: id } });
+        await tx.staffTask.updateMany({ where: { agencyId: user.agencyId, assigneeId: id, status: { not: TaskStatus.COMPLETED } }, data: { assigneeId: null } });
+      }
+      return result.count;
+    });
+    if (!removed) throw new NotFoundException('Employee not found');
+    return { success: true };
+  }
+
   @Patch('assignees/:id')
   async editAssignee(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: EmployeeProfileDto) {
     this.requireAdmin(user);
     let updated: { count: number };
     try {
       updated = await this.db.user.updateMany({
-        where: { id, agencyId: user.agencyId, role: Role.TEAM_MEMBER },
+        where: { id, agencyId: user.agencyId, role: Role.TEAM_MEMBER, deletedAt: null },
         data: { name: body.name, email: body.email, designation: body.designation || null,
           department: body.department || null, phone: body.phone || null,
           joinedDate: body.joinedDate ? new Date(body.joinedDate + 'T00:00:00.000Z') : null },
@@ -192,7 +209,7 @@ export class StaffTasksController {
     if (!Number.isFinite(allottedAt.getTime()) || allottedAt > deadline) throw new BadRequestException('Allotted date must be on or before the deadline');
 
     const assignee = await this.db.user.findFirst({
-      where: { id: assigneeId, agencyId, role: { in: staffRoles } },
+      where: { id: assigneeId, agencyId, role: Role.TEAM_MEMBER, deletedAt: null },
       select: { id: true },
     });
     if (!assignee) throw new BadRequestException('Choose a staff member from your media company');

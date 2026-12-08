@@ -22,6 +22,7 @@ import { PrismaService } from './prisma.service';
 import { AuthUser, CurrentUser, JwtGuard } from './auth';
 import { CreateMarketingActivityDto, UpdateMarketingActivityDto } from './marketing-performance.dto';
 import { MarketingImageService } from './marketing-image.service';
+import { ImageUploadRateLimitService } from './image-upload-rate-limit.service';
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
@@ -34,7 +35,7 @@ const activityInclude = {
 @Controller('marketing-performance')
 export class MarketingPerformanceController {
   private readonly logger = new Logger(MarketingPerformanceController.name);
-  constructor(private readonly db: PrismaService, private readonly images: MarketingImageService) {}
+  constructor(private readonly db: PrismaService, private readonly images: MarketingImageService, private readonly uploadLimit: ImageUploadRateLimitService) {}
 
   private assertStaff(user: AuthUser): void {
     if (user.role === 'CLIENT') throw new ForbiddenException('Client accounts can only view marketing performance.');
@@ -138,12 +139,14 @@ export class MarketingPerformanceController {
     if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
       throw new ServiceUnavailableException('Image uploads are not configured for this API.');
     }
+    await this.uploadLimit.check(user);
     return this.images.upload(file.buffer, file.mimetype, user.agencyId);
   }
 
   @Post('upload-signature')
-  signImageUpload(@CurrentUser() user: AuthUser) {
+  async signImageUpload(@CurrentUser() user: AuthUser) {
     this.assertStaff(user);
+    await this.uploadLimit.check(user);
     return this.images.signUpload(user.agencyId);
   }
 

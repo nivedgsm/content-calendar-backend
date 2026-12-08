@@ -1,0 +1,1 @@
+ALTER TABLE "image_upload_quotas" ENABLE ROW LEVEL SECURITY;
