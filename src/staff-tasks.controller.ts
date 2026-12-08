@@ -137,6 +137,14 @@ export class StaffTasksController {
     return task;
   }
 
+  @Delete(':id')
+  async remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    this.requireAdmin(user);
+    const result = await this.db.staffTask.deleteMany({ where: { id, agencyId: user.agencyId } });
+    if (!result.count) throw new NotFoundException('Task not found');
+    return { success: true };
+  }
+
   @Patch(':id/status')
   async changeStatus(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: TaskStatusDto) {
     if (user.role !== Role.TEAM_MEMBER) throw new ForbiddenException('Only the assigned employee can change task status');
