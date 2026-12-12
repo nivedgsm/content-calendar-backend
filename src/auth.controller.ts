@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service';
+import { AuthBotIdGuard } from './auth-bot-id.guard';
 import { LoginDto, LogoutDto, RefreshTokenDto, RegisterDto, SwitchCompanyDto } from './auth.dto';
 import { AuthUser, CurrentUser, JwtGuard } from './auth';
 
@@ -8,11 +9,13 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('login')
+  @UseGuards(AuthBotIdGuard)
   login(@Body() body: LoginDto) {
     return this.auth.login(body.email, body.password);
   }
 
   @Post('register')
+  @UseGuards(AuthBotIdGuard)
   register(@Body() body: RegisterDto) {
     return this.auth.register(body.name, body.email, body.password, body.agencyName);
   }
