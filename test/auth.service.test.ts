@@ -98,7 +98,8 @@ test('registration rejects duplicate emails with 409', async () => {
 
 test('refresh rotation stores only hashes and rejects concurrent reuse', async () => {
   const oldRaw = 'old-refresh-token-value-that-is-long-enough-to-test';
-  let current: any = { id: 'refresh_1', tokenHash: tokenHash(oldRaw), userId: user.id, user, expiresAt: new Date(Date.now() + 60_000) };
+  const staff = { ...user, role: 'TEAM_MEMBER', department: 'PRODUCTION' };
+  let current: any = { id: 'refresh_1', tokenHash: tokenHash(oldRaw), userId: staff.id, user: staff, expiresAt: new Date(Date.now() + 60_000) };
   const stored: any[] = [];
   const transaction: any = {
     refreshToken: {
@@ -110,7 +111,7 @@ test('refresh rotation stores only hashes and rejects concurrent reuse', async (
         }
         return { count: 0 };
       },
-      create: async ({ data }: any) => { current = { id: 'refresh_2', ...data, user }; stored.push(data); },
+      create: async ({ data }: any) => { current = { id: 'refresh_2', ...data, user: staff }; stored.push(data); },
     },
   };
   const db: any = {
@@ -123,6 +124,7 @@ test('refresh rotation stores only hashes and rejects concurrent reuse', async (
   assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
   assert.equal(results.filter(result => result.status === 'rejected').length, 1);
   const accepted = results.find(result => result.status === 'fulfilled') as PromiseFulfilledResult<any>;
+  assert.equal(accepted.value.user.department, 'PRODUCTION');
   assert.equal(stored.length, 1);
   assert.equal(stored[0].tokenHash, tokenHash(accepted.value.refreshToken));
   assert.notEqual(stored[0].tokenHash, accepted.value.refreshToken);

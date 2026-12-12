@@ -8,7 +8,7 @@ import { hashPassword, verifyPassword } from './password';
 
 const REFRESH_TOKEN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
-type SessionUser = Pick<User, 'id' | 'name' | 'email' | 'role' | 'agencyId' | 'clientId'>;
+type SessionUser = Pick<User, 'id' | 'name' | 'email' | 'role' | 'agencyId' | 'clientId' | 'department'>;
 
 function hashRefreshToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
@@ -43,6 +43,7 @@ export class AuthService {
       superAdmin: user.role === Role.SUPER_ADMIN,
       agencyId: user.agencyId,
       clientId: user.clientId,
+      ...(user.role === Role.TEAM_MEMBER ? { department: user.department } : {}),
     };
   }
 
