@@ -17,10 +17,10 @@ export class StaffTaskDto {
   title!: string;
 
   @Transform(trim)
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(5000)
-  description!: string;
+  description?: string | null;
 
   @IsString()
   @MinLength(1)
@@ -30,15 +30,17 @@ export class StaffTaskDto {
   @IsEnum(TaskDepartment)
   department!: TaskDepartment;
 
+  @IsOptional()
   @IsEnum(TaskPriority)
-  priority!: TaskPriority;
+  priority?: TaskPriority | null;
 
   @IsEnum(TaskType)
   type!: TaskType;
 
+  @IsOptional()
   @IsDateString({ strict: true, strictSeparator: true })
   @Matches(/T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/, { message: 'Deadline needs a date, time and time zone' })
-  deadline!: string;
+  deadline?: string | null;
 
   @IsDateString()
   allottedAt!: string;

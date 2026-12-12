@@ -23,11 +23,14 @@ export class NotificationsService {
         where: { agencyId: user.agencyId, assigneeId: user.id, status: { not: 'COMPLETED' }, deadline: { gt: now, lte: tomorrow } },
         select: { id: true, title: true, deadline: true }, take: 100,
       });
-      for (const task of tasks) reminders.push({
-        key: `task:${task.id}:${task.deadline.toISOString()}`,
-        payload: { type: 'TASK_DEADLINE_REMINDER', title: 'Task deadline approaching',
-          message: `${task.title} is due ${task.deadline.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}.`, link: '/tasks' },
-      });
+      for (const task of tasks) {
+        if (!task.deadline) continue;
+        reminders.push({
+          key: `task:${task.id}:${task.deadline.toISOString()}`,
+          payload: { type: 'TASK_DEADLINE_REMINDER', title: 'Task deadline approaching',
+            message: `${task.title} is due ${task.deadline.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}.`, link: '/tasks' },
+        });
+      }
     }
     if (user.role === 'CLIENT' && user.clientId) {
       // Shoot and content dates represent calendar days. Remind on the day before or on the day itself.

@@ -145,10 +145,10 @@ model StaffTask {
   title       String
   description String
   department  TaskDepartment
-  priority    TaskPriority
+  priority    TaskPriority?
   status      TaskStatus     @default(NOT_STARTED)
   type        TaskType
-  deadline    DateTime
+  deadline    DateTime?
   allottedAt  DateTime?
   referenceUrl String?
   driveUrl    String?

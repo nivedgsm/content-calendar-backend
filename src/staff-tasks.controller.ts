@@ -118,7 +118,7 @@ export class StaffTasksController {
   async create(@CurrentUser() user: AuthUser, @Body() body: StaffTaskDto) {
     this.requireAdmin(user);
     const data = await this.taskFields(user.agencyId, body);
-    const task = await this.db.staffTask.create({ data: { ...data, agencyId: user.agencyId }, ...taskDetail });
+    const task = await this.db.staffTask.create({ data: { ...data, description: data.description ?? '', agencyId: user.agencyId }, ...taskDetail });
     await this.notifications.toUser(data.assigneeId, { type: 'TASK_ASSIGNED', title: 'New task assigned', message: `${task.title} has been assigned to you.`, link: '/tasks' });
     return task;
   }
@@ -128,7 +128,7 @@ export class StaffTasksController {
     this.requireAdmin(user);
     const previous = await this.db.staffTask.findFirst({ where: { id, agencyId: user.agencyId }, select: { assigneeId: true, deadline: true } });
     if (!previous) throw new NotFoundException('Task not found');
-    const task = await this.update(user, id, await this.taskFields(user.agencyId, body));
+    const task = await this.update(user, id, await this.taskFields(user.agencyId, body, previous.deadline));
     await this.notifications.toUser(task.assigneeId!, {
       type: previous.assigneeId === task.assigneeId ? 'TASK_UPDATED' : 'TASK_ASSIGNED',
       title: previous.assigneeId === task.assigneeId ? 'Task updated' : 'New task assigned',
@@ -209,19 +209,21 @@ export class StaffTasksController {
     if (user.role !== Role.ADMIN) throw new ForbiddenException('Admin access required');
   }
 
-  private async taskFields(agencyId: string, body: StaffTaskDto) {
+  private async taskFields(agencyId: string, body: StaffTaskDto, existingDeadline: Date | null = null) {
     const { title, description, assigneeId, department, priority, type, referenceUrl, driveUrl } = body;
-    const deadline = new Date(body.deadline);
+    const deadline = typeof body.deadline === 'string' ? new Date(body.deadline) : body.deadline;
+    const effectiveDeadline = deadline === undefined ? existingDeadline : deadline;
     const allottedAt = new Date(body.allottedAt);
-    if (!Number.isFinite(deadline.getTime())) throw new BadRequestException('Invalid deadline');
-    if (!Number.isFinite(allottedAt.getTime()) || allottedAt > deadline) throw new BadRequestException('Allotted date must be on or before the deadline');
+    if (deadline && !Number.isFinite(deadline.getTime())) throw new BadRequestException('Invalid deadline');
+    if (!Number.isFinite(allottedAt.getTime())) throw new BadRequestException('Invalid allotted date');
+    if (effectiveDeadline && allottedAt > effectiveDeadline) throw new BadRequestException('Allotted date must be on or before the deadline');
 
     const assignee = await this.db.user.findFirst({
       where: { id: assigneeId, agencyId, role: Role.TEAM_MEMBER, deletedAt: null },
       select: { id: true },
     });
     if (!assignee) throw new BadRequestException('Choose a staff member from your media company');
-    return { title, description, assigneeId, department, priority, type, deadline, allottedAt, referenceUrl: referenceUrl || null, driveUrl: driveUrl || null };
+    return { title, description: description === null ? '' : description, assigneeId, department, priority, type, deadline, allottedAt, referenceUrl: referenceUrl || null, driveUrl: driveUrl || null };
   }
 
   private async update(user: AuthUser, id: string, data: Prisma.StaffTaskUncheckedUpdateInput) {
