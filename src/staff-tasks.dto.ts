@@ -1,6 +1,6 @@
 import { TaskAttachmentKind, TaskDepartment, TaskPriority, TaskStatus, TaskType } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsDateString, IsEnum, IsOptional, IsString, IsUrl, Matches, MaxLength, MinLength } from 'class-validator';
+import { ArrayNotEmpty, ArrayUnique, IsArray, IsDateString, IsEnum, IsOptional, IsString, IsUrl, Matches, MaxLength, MinLength } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value;
 
@@ -9,7 +9,7 @@ export class TaskStatusDto {
   status!: TaskStatus;
 }
 
-export class StaffTaskDto {
+class StaffTaskFieldsDto {
   @Transform(trim)
   @IsString()
   @MinLength(1)
@@ -22,20 +22,17 @@ export class StaffTaskDto {
   @MaxLength(5000)
   description?: string | null;
 
-  @IsString()
-  @MinLength(1)
-  @MaxLength(100)
-  assigneeId!: string;
-
+  @IsOptional()
   @IsEnum(TaskDepartment)
-  department!: TaskDepartment;
+  department?: TaskDepartment | null;
 
   @IsOptional()
   @IsEnum(TaskPriority)
   priority?: TaskPriority | null;
 
+  @IsOptional()
   @IsEnum(TaskType)
-  type!: TaskType;
+  type?: TaskType | null;
 
   @IsOptional()
   @IsDateString({ strict: true, strictSeparator: true })
@@ -54,6 +51,23 @@ export class StaffTaskDto {
   @IsUrl({ protocols: ['https'], require_protocol: true })
   @MaxLength(2000)
   driveUrl?: string;
+}
+
+export class StaffTaskDto extends StaffTaskFieldsDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  assigneeId!: string;
+}
+
+export class CreateStaffTasksDto extends StaffTaskFieldsDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsString({ each: true })
+  @MinLength(1, { each: true })
+  @MaxLength(100, { each: true })
+  assigneeIds!: string[];
 }
 
 export class TaskCommentDto {

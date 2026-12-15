@@ -8,7 +8,7 @@ import { AuthUser, CurrentUser, JwtGuard } from './auth';
 import { CreateStaffAccountDto, EmployeeProfileDto, ResetAccountPasswordDto } from './auth.dto';
 import { AuthService } from './auth.service';
 import { PrismaService } from './prisma.service';
-import { StaffTaskDto, TaskAttachmentDto, TaskCommentDto, TaskStatusDto } from './staff-tasks.dto';
+import { CreateStaffTasksDto, StaffTaskDto, TaskAttachmentDto, TaskCommentDto, TaskStatusDto } from './staff-tasks.dto';
 import { NotificationsService } from './notifications.service';
 
 const statusLabels = {
@@ -116,11 +116,27 @@ export class StaffTasksController {
 
   @Post()
   async create(@CurrentUser() user: AuthUser, @Body() body: StaffTaskDto) {
-    this.requireAdmin(user);
-    const data = await this.taskFields(user.agencyId, body);
-    const task = await this.db.staffTask.create({ data: { ...data, description: data.description ?? '', agencyId: user.agencyId }, ...taskDetail });
-    await this.notifications.toUser(data.assigneeId, { type: 'TASK_ASSIGNED', title: 'New task assigned', message: `${task.title} has been assigned to you.`, link: '/tasks' });
+    const [task] = await this.createAssignments(user, body, [body.assigneeId]);
     return task;
+  }
+
+  @Post('assignments')
+  createBatch(@CurrentUser() user: AuthUser, @Body() body: CreateStaffTasksDto) {
+    return this.createAssignments(user, body, body.assigneeIds);
+  }
+
+  private async createAssignments(user: AuthUser, body: StaffTaskDto | CreateStaffTasksDto, assigneeIds: string[]) {
+    this.requireAdmin(user);
+    const data = this.taskFields(body);
+    await this.validateAssignees(user.agencyId, assigneeIds);
+    const tasks = await this.db.$transaction(assigneeIds.map(assigneeId => this.db.staffTask.create({
+      data: { ...data, description: data.description ?? '', agencyId: user.agencyId, assigneeId },
+      ...taskDetail,
+    })));
+    await Promise.all(tasks.map(task => this.notifications.toUser(task.assigneeId!, {
+      type: 'TASK_ASSIGNED', title: 'New task assigned', message: `${task.title} has been assigned to you.`, link: '/tasks',
+    })));
+    return tasks;
   }
 
   @Patch(':id')
@@ -128,7 +144,9 @@ export class StaffTasksController {
     this.requireAdmin(user);
     const previous = await this.db.staffTask.findFirst({ where: { id, agencyId: user.agencyId }, select: { assigneeId: true, deadline: true } });
     if (!previous) throw new NotFoundException('Task not found');
-    const task = await this.update(user, id, await this.taskFields(user.agencyId, body, previous.deadline));
+    const data = this.taskFields(body, previous.deadline);
+    await this.validateAssignees(user.agencyId, [body.assigneeId]);
+    const task = await this.update(user, id, { ...data, assigneeId: body.assigneeId });
     await this.notifications.toUser(task.assigneeId!, {
       type: previous.assigneeId === task.assigneeId ? 'TASK_UPDATED' : 'TASK_ASSIGNED',
       title: previous.assigneeId === task.assigneeId ? 'Task updated' : 'New task assigned',
@@ -209,8 +227,8 @@ export class StaffTasksController {
     if (user.role !== Role.ADMIN) throw new ForbiddenException('Admin access required');
   }
 
-  private async taskFields(agencyId: string, body: StaffTaskDto, existingDeadline: Date | null = null) {
-    const { title, description, assigneeId, department, priority, type, referenceUrl, driveUrl } = body;
+  private taskFields(body: StaffTaskDto | CreateStaffTasksDto, existingDeadline: Date | null = null) {
+    const { title, description, department, priority, type, referenceUrl, driveUrl } = body;
     const deadline = typeof body.deadline === 'string' ? new Date(body.deadline) : body.deadline;
     const effectiveDeadline = deadline === undefined ? existingDeadline : deadline;
     const allottedAt = new Date(body.allottedAt);
@@ -218,12 +236,14 @@ export class StaffTasksController {
     if (!Number.isFinite(allottedAt.getTime())) throw new BadRequestException('Invalid allotted date');
     if (effectiveDeadline && allottedAt > effectiveDeadline) throw new BadRequestException('Allotted date must be on or before the deadline');
 
-    const assignee = await this.db.user.findFirst({
-      where: { id: assigneeId, agencyId, role: Role.TEAM_MEMBER, deletedAt: null },
-      select: { id: true },
+    return { title, description: description === null ? '' : description, department, priority, type, deadline, allottedAt, referenceUrl: referenceUrl || null, driveUrl: driveUrl || null };
+  }
+
+  private async validateAssignees(agencyId: string, assigneeIds: string[]) {
+    const count = await this.db.user.count({
+      where: { id: { in: assigneeIds }, agencyId, role: Role.TEAM_MEMBER, deletedAt: null },
     });
-    if (!assignee) throw new BadRequestException('Choose a staff member from your media company');
-    return { title, description: description === null ? '' : description, assigneeId, department, priority, type, deadline, allottedAt, referenceUrl: referenceUrl || null, driveUrl: driveUrl || null };
+    if (count !== assigneeIds.length) throw new BadRequestException('Choose staff members from your media company');
   }
 
   private async update(user: AuthUser, id: string, data: Prisma.StaffTaskUncheckedUpdateInput) {

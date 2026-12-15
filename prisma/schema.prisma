@@ -144,10 +144,10 @@ model StaffTask {
   id          String         @id @default(cuid())
   title       String
   description String
-  department  TaskDepartment
+  department  TaskDepartment?
   priority    TaskPriority?
   status      TaskStatus     @default(NOT_STARTED)
-  type        TaskType
+  type        TaskType?
   deadline    DateTime?
   allottedAt  DateTime?
   referenceUrl String?
