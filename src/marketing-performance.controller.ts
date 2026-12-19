@@ -169,6 +169,8 @@ export class MarketingPerformanceController {
         platform: body.platform || 'META',
         uploadedAt: new Date(body.uploadedAt),
         spendRupees: new Prisma.Decimal(body.spendRupees),
+        fixedDailySpendRupees: body.fixedDailySpendRupees == null
+          ? null : new Prisma.Decimal(body.fixedDailySpendRupees),
         totalImpressions: body.totalImpressions,
         totalReach: body.totalReach,
         totalResult: body.totalResult,
@@ -223,6 +225,8 @@ export class MarketingPerformanceController {
         platform: body.platform,
         uploadedAt: body.uploadedAt ? nextUploadDate : undefined,
         spendRupees: body.spendRupees === undefined ? undefined : new Prisma.Decimal(body.spendRupees),
+        fixedDailySpendRupees: body.fixedDailySpendRupees == null
+          ? body.fixedDailySpendRupees : new Prisma.Decimal(body.fixedDailySpendRupees),
         totalImpressions: body.totalImpressions,
         totalReach: body.totalReach,
         totalResult: body.totalResult,

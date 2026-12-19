@@ -31,6 +31,12 @@ class MarketingMetricsDto {
   showDailySpendToClient?: boolean;
 
   @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(9999999999.99)
+  fixedDailySpendRupees?: number | null;
+
+  @IsOptional()
   @IsInt()
   @Min(0)
   @Max(2147483647)
