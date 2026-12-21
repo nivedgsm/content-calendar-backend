@@ -129,7 +129,23 @@ model Agency {
   holidays  AgencyHoliday[]
   staffTasks StaffTask[]
   workLogs  WorkLog[]
+  leadFormToken String? @unique
+  leads Lead[]
   createdAt DateTime @default(now())
+}
+
+model Lead {
+  id            String   @id @default(cuid())
+  agencyId      String
+  agency        Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  fullName      String
+  email         String
+  phone         String
+  projectType   String
+  projectBudget String?
+  createdAt     DateTime @default(now())
+
+  @@index([agencyId, createdAt, id])
 }
 
 model ImageUploadQuota {

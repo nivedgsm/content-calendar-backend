@@ -61,3 +61,22 @@ Deploy `apps/api` as a Node.js service. Configure `DATABASE_URL`, `DIRECT_URL`, 
 ## Schema
 
 The Prisma schema includes `users`, `clients`, `client_members`, `calendars`, `content_items`, `templates`, `color_palettes`, and `calendar_shares`, plus the agency, approvals, refresh-token, and legacy content records used by existing API routes. Calendar design and presentation configuration use PostgreSQL `JSONB`.
+## Website leads
+
+In ContentFlow, sign in as an admin, open **Leads**, expand **Website form setup**, and select **Enable website submissions**. Copy the submission URL. Each company gets its own URL and inbox.
+
+From the website's final Submit handler, send the selected project type and budget from the first step along with the contact details from the second step. Send the displayed dropdown labels so they read the same in the inbox. Leave `projectBudget` out when the visitor hasn't chosen a budget.
+
+```js
+const response = await fetch(leadSubmissionUrl, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ fullName, email, phone, projectType, projectBudget }),
+});
+
+if (!response.ok) {
+  throw new Error('Your inquiry could not be sent. Please try again.');
+}
+```
+
+Show the website's success message after the API returns HTTP 201. Preserve the form values if submission fails. For submissions sent directly from the browser, add the website's exact origin to the API's comma-separated `WEB_ORIGIN` setting, keeping existing entries. Apply the database migration with `npm run db:deploy` before using the feature. The public URL only accepts submissions. Reading the inbox requires a company admin session.
